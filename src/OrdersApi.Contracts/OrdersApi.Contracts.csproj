@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- NuGet pack metadata (CI publishes this package to GitHub Packages and overrides RepositoryUrl) -->
+    <IsPackable>true</IsPackable>
+    <PackageId>OrdersApi.Contracts</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Training Lab</Authors>
+    <Description>Shared request/response contracts (DTOs) for the Orders API training lab.</Description>
+    <RepositoryUrl>https://github.com/OWNER/REPO</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

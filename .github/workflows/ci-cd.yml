@@ -1,0 +1,165 @@
+# ---------------------------------------------------------------------------
+# WORKFLOW = one YAML file in .github/workflows/. GitHub runs it automatically.
+# ---------------------------------------------------------------------------
+name: dotnet-orders-api CI/CD
+
+# "on" = the EVENTS (triggers) that start this workflow.
+on:
+  push:
+    branches: [main]          # every push to main
+  pull_request:
+    branches: [main]          # every PR targeting main (build + test only)
+  workflow_dispatch:          # "Run workflow" button in the Actions tab
+
+# "env" = variables available to every job in this workflow.
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+# "jobs" = independent units of work. Each job gets its own fresh runner.
+# Jobs run in parallel unless one declares "needs".
+jobs:
+
+  # -------------------------------------------------------------------------
+  # JOB 1: build and test (runs for pushes AND pull requests)
+  # -------------------------------------------------------------------------
+  build-test:
+    # "runs-on" = the RUNNER (a GitHub-hosted virtual machine).
+    runs-on: ubuntu-latest
+    # "steps" = commands (run:) or reusable actions (uses:), run in order.
+    steps:
+      # "uses" = run a ready-made ACTION from the marketplace.
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # "run" = execute a shell command on the runner.
+      - name: Restore NuGet packages (code dependencies)
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore
+
+      - name: Test
+        run: dotnet test -c Release --no-build --logger trx --results-directory ./test-results
+
+      # if: always() -> upload results even when tests fail, so we can inspect them.
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ./test-results/*.trx
+
+  # -------------------------------------------------------------------------
+  # JOB 2: pack the Contracts library and publish it to GitHub Packages
+  # -------------------------------------------------------------------------
+  publish-package:
+    needs: build-test         # only starts after build-test succeeds
+    # Only on a real push to main (never on pull requests).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Least privilege for the automatic GITHUB_TOKEN.
+    permissions:
+      contents: read
+      packages: write         # required to push to GitHub Packages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Slide: "Connecting a Repository to a Package".
+      # Setting RepositoryUrl at pack time writes the repo link into the
+      # .nupkg metadata, so GitHub shows the package on the repo's page.
+      # PackageVersion uses the run number, so every run is a unique version.
+      - name: Pack OrdersApi.Contracts
+        run: >
+          dotnet pack src/OrdersApi.Contracts -c Release -o ./packages
+          -p:PackageVersion=1.0.${{ github.run_number }}
+          -p:RepositoryUrl=${{ github.server_url }}/${{ github.repository }}
+
+      # Slide: "GitHub Packages in DevOps". The NuGet feed is per owner.
+      # GITHUB_TOKEN is created automatically - no personal token needed.
+      - name: Push package to GitHub Packages
+        run: >
+          dotnet nuget push "./packages/*.nupkg"
+          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+          --api-key ${{ secrets.GITHUB_TOKEN }}
+          --skip-duplicate
+
+      - name: Upload .nupkg as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-package
+          path: ./packages/*.nupkg
+
+  # -------------------------------------------------------------------------
+  # JOB 3: publish the web API (runs parallel to publish-package)
+  # -------------------------------------------------------------------------
+  build-app:
+    needs: build-test
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Publish web app
+        run: dotnet publish src/OrdersApi -c Release -o ./publish
+
+      # Artifacts pass files between jobs (each job runs on a different runner).
+      - name: Upload web app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: webapp
+          path: ./publish
+
+  # -------------------------------------------------------------------------
+  # JOB 4: deploy to Azure App Service
+  # -------------------------------------------------------------------------
+  deploy:
+    needs: build-app
+    runs-on: ubuntu-latest
+    # The "production" environment can have approvals/secrets; it must match
+    # the subject of the Azure federated credential (environment:production).
+    environment:
+      name: production
+      url: ${{ steps.deploy-webapp.outputs.webapp-url }}
+    permissions:
+      id-token: write         # lets the job request an OIDC token for Azure
+      contents: read
+    steps:
+      - name: Download web app artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: webapp
+          path: ./publish
+
+      # OIDC login: no passwords or publish profiles stored in GitHub.
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to App Service
+        id: deploy-webapp       # id lets "environment.url" read this step's output
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: ./publish
+
+      # Smoke test: fail the pipeline if the app does not answer /health.
+      - name: Smoke test /health
+        run: curl --fail --retry 10 --retry-delay 10 --retry-all-errors "${{ steps.deploy-webapp.outputs.webapp-url }}/health"

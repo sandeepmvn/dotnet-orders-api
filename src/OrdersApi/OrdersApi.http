@@ -1,0 +1,61 @@
+@OrdersApi_HostAddress = http://localhost:5047
+
+### Health
+GET {{OrdersApi_HostAddress}}/health
+
+### List customers
+GET {{OrdersApi_HostAddress}}/api/customers
+
+### Get customer
+GET {{OrdersApi_HostAddress}}/api/customers/1
+
+### Create customer
+POST {{OrdersApi_HostAddress}}/api/customers
+Content-Type: application/json
+
+{ "name": "Dave Brown", "email": "dave@example.com" }
+
+### Update customer
+PUT {{OrdersApi_HostAddress}}/api/customers/1
+Content-Type: application/json
+
+{ "name": "Alice J.", "email": "alice.j@example.com" }
+
+### Delete customer
+DELETE {{OrdersApi_HostAddress}}/api/customers/3
+
+### Orders of a customer
+GET {{OrdersApi_HostAddress}}/api/customers/1/orders
+
+### List orders
+GET {{OrdersApi_HostAddress}}/api/orders
+
+### Get order
+GET {{OrdersApi_HostAddress}}/api/orders/1
+
+### Create order
+POST {{OrdersApi_HostAddress}}/api/orders
+Content-Type: application/json
+
+{ "customerId": 1, "product": "Headphones", "quantity": 2, "unitPrice": 59.99 }
+
+### Create order - unknown customer (400)
+POST {{OrdersApi_HostAddress}}/api/orders
+Content-Type: application/json
+
+{ "customerId": 999, "product": "Ghost", "quantity": 1, "unitPrice": 10 }
+
+### Create order - invalid quantity (400)
+POST {{OrdersApi_HostAddress}}/api/orders
+Content-Type: application/json
+
+{ "customerId": 1, "product": "Nothing", "quantity": 0, "unitPrice": 10 }
+
+### Update order
+PUT {{OrdersApi_HostAddress}}/api/orders/1
+Content-Type: application/json
+
+{ "product": "Laptop", "quantity": 1, "unitPrice": 1150, "status": "Shipped" }
+
+### Delete order
+DELETE {{OrdersApi_HostAddress}}/api/orders/2
