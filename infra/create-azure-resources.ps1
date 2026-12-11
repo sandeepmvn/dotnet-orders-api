@@ -56,6 +56,22 @@ Invoke-Az identity federated-credential create --name github-production --identi
     --subject "repo:${GitHubRepo}:environment:production" `
     --audiences "api://AzureADTokenExchange" --output none
 
+# GitHub may send an ID-based OIDC subject (repo:owner@ownerId/repo@repoId:environment:production).
+# Trust that form too, looking up the IDs with the GitHub CLI.
+$owner, $repo = $GitHubRepo.Split('/')
+$ownerId = gh api "repos/$GitHubRepo" --jq .owner.id 2>$null
+$repoId  = gh api "repos/$GitHubRepo" --jq .id 2>$null
+$ids = "$owner@$ownerId/$repo@$repoId"
+if ($LASTEXITCODE -eq 0 -and $ownerId -and $repoId) {
+    Invoke-Az identity federated-credential create --name github-production-ids --identity-name $IdentityName `
+        --resource-group $ResourceGroup `
+        --issuer "https://token.actions.githubusercontent.com" `
+        --subject "repo:${ids}:environment:production" `
+        --audiences "api://AzureADTokenExchange" --output none
+} else {
+    Write-Warning "GitHub CLI not available: if Azure login fails with AADSTS700213, add a federated credential with the subject shown in the error."
+}
+
 $tenantId       = Invoke-Az account show --query tenantId --output tsv
 $subscriptionId = Invoke-Az account show --query id --output tsv
 
