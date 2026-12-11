@@ -1,0 +1,26 @@
+# Package lifecycle demo (slide 26: "auto-clean old versions").
+# Deletes old versions of the OrdersApi.Contracts NuGet package in GitHub Packages,
+# keeping the newest N. Runs only when you start it from the Actions tab,
+# so nothing is deleted by surprise. (Add a `schedule:` trigger to make it automatic.)
+name: Package cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Number of newest versions to keep
+        required: true
+        default: '5'
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write          # deleting package versions needs write access
+    steps:
+      - name: Delete old OrdersApi.Contracts versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: OrdersApi.Contracts
+          package-type: nuget
+          min-versions-to-keep: ${{ inputs.keep }}
